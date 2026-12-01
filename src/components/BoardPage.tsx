@@ -2,7 +2,8 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { exportBoard } from "../boardFile";
 import { isMobileApp } from "../storage";
 import { archiveBoard, deleteBoard as deleteBoardAction } from "../actions";
-import { isServer, leaveBoard, ownsBoard } from "../server";
+import { isServer, leaveBoard, myLevel, ownsBoard } from "../server";
+import { openPeopleAccess } from "./PeopleAccess";
 import {
   Archive,
   BarChart3,
@@ -171,6 +172,7 @@ function BoardHeader({ board, view }: { board: Board; view: ViewMode }) {
         <InlineEdit className="board-title" value={board.title} onSave={(title) => updateBoard(board.id, { title })} />
       </span>
       <AccessChip board={board} />
+      <BoardPeople board={board} />
       <button
         className={`icon-btn ${board.starred ? "starred" : ""}`}
         title={board.starred ? "Unstar" : "Star"}
@@ -674,7 +676,7 @@ function Toolbar({
  */
 function AccessChip({ board }: { board: Board }) {
   const person = useStore((s) => s.data.person);
-  const level = person ? board.share?.[person] : undefined;
+  const level = person ? board.share?.[person] : isServer ? myLevel(board) : undefined;
   if (!level || level === "edit") return null;
   return (
     <span
@@ -689,6 +691,37 @@ function AccessChip({ board }: { board: Board }) {
     >
       <Lock size={12} /> {level === "view" ? "View only" : level === "check" ? "Check off" : "Limited"}
     </span>
+  );
+}
+
+/**
+ * Who's on a shared board, in the header: their initials, which open the sharing window. On a Zomello Server the
+ * owner also gets a Share button. A board nobody else is on shows nothing, so a single person's screen stays the same.
+ */
+function BoardPeople({ board }: { board: Board }) {
+  const person = useStore((s) => s.data.person);
+  const names = isServer ? (board.members ?? []).map((m) => m.displayName) : person ? [] : Object.keys(board.share ?? {});
+  const shared = isServer ? names.length > 1 : names.length > 0;
+  const owner = isServer && ownsBoard(board);
+  if (!shared && !owner) return null;
+  const open = () => (isServer ? useStore.getState().setOverlay({ shareBoardId: board.id }) : openPeopleAccess(board.id));
+  const shown = names.slice(0, 4);
+  return (
+    <div className="board-people">
+      {shared && (
+        <button className="board-faces" onClick={open} title={`On this board: ${names.join(", ")}`} aria-label={`People on this board: ${names.join(", ")}`}>
+          {shown.map((n) => (
+            <Avatar key={n} name={n} size={24} />
+          ))}
+          {names.length > shown.length && <span className="board-faces-more">+{names.length - shown.length}</span>}
+        </button>
+      )}
+      {owner && (
+        <button className="btn ghost sm" onClick={open} title="Invite people and choose what they can do">
+          <Users size={14} /> <span className="btn-label">Share</span>
+        </button>
+      )}
+    </div>
   );
 }
 

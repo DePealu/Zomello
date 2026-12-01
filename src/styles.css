@@ -2042,3 +2042,12 @@ html[data-reducemotion] .wordmark .bat { display: none; }
 .whats-new-list p { margin: 2px 0 6px; font-size: 13.5px; line-height: 1.45; }
 .whats-new-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); }
 .whats-new-foot { margin-top: 18px; }
+.share-level { width: auto; max-width: 130px; font-size: 12.5px; padding: 3px 6px; }
+.share-invite .share-level { font-size: 13px; padding: 6px 8px; }
+.board-people { display: flex; align-items: center; gap: 6px; flex: none; }
+.board-faces { display: inline-flex; align-items: center; padding: 2px; border: none; background: none; cursor: pointer; border-radius: 999px; }
+.board-faces .avatar { margin-left: -6px; box-shadow: 0 0 0 2px var(--bg); }
+.board-faces .avatar:first-child { margin-left: 0; }
+.board-faces:hover .avatar, .board-faces:focus-visible .avatar { box-shadow: 0 0 0 2px var(--accent); }
+.board-faces-more { margin-left: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+@container board-header (max-width: 560px) { .board-people { display: none; } }

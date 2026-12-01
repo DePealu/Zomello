@@ -87,6 +87,8 @@ export interface Activity {
   to?: string | null;
   /** Made by a bucket rule: the bucket whose rule it was. */
   rule?: ID;
+  /** Who made the change (their name), on boards more than one person works on. */
+  by?: string;
 }
 
 export interface TimeEntry {
@@ -294,7 +296,7 @@ export interface Board {
   calendarFeeds?: CalendarFeed[];
   /** Zomello Server only (set by the server): who owns the board, and everyone on it. */
   ownerId?: ID;
-  members?: { userId: ID; displayName: string; username: string; role: "owner" | "member" }[];
+  members?: { userId: ID; displayName: string; username: string; role: MemberRole }[];
   order: number;
   createdAt: number;
 }
@@ -432,6 +434,9 @@ export interface Settings {
 }
 
 export type AppStyle = "classic" | "bassdrop" | "partycat" | "undead";
+
+/** On a Zomello Server board: the owner, "member" (can change anything), "check" (comments, plus status and checklist ticks on their own cards) or "view". */
+export type MemberRole = "owner" | "member" | "check" | "view";
 
 /** A reusable card blueprint. Labels are stored by name so templates work on any board. */
 export interface CardTemplate {

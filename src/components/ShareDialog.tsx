@@ -1,19 +1,40 @@
 import { useEffect, useState } from "react";
 import { Crown, LogOut, Send, UserMinus, X } from "lucide-react";
-import type { Board } from "../types";
+import type { Board, MemberRole } from "../types";
 import { useStore } from "../store";
 import {
-  cancelInvite, directory, invite, leaveBoard, me, removeMember, sharing, transferBoard, type DirectoryUser, type Member,
+  cancelInvite, directory, invite, leaveBoard, me, removeMember, setMemberRole, sharing, transferBoard, type DirectoryUser, type Member,
 } from "../server";
 import { ask, Avatar, Modal } from "./ui";
 
 type Sharing = Awaited<ReturnType<typeof sharing>>;
+
+/** What someone on a server board may do (the same levels as People on this board at home). */
+const LEVELS: { role: Exclude<MemberRole, "owner">; name: string; hint: string }[] = [
+  { role: "member", name: "Can edit", hint: "Add, change, move and complete anything on the board" },
+  { role: "check", name: "Check off", hint: "Comment on any card; on cards assigned to them, set the status and tick checklist items" },
+  { role: "view", name: "View only", hint: "See the board and its cards, change nothing" },
+];
+const levelName = (role?: MemberRole) => LEVELS.find((l) => l.role === role)?.name ?? "Can edit";
+
+function LevelPicker({ value, onChange, label }: { value: MemberRole; onChange: (r: MemberRole) => void; label: string }) {
+  return (
+    <select className="share-level" aria-label={label} value={value} title={LEVELS.find((l) => l.role === value)?.hint} onChange={(e) => onChange(e.target.value as MemberRole)}>
+      {LEVELS.map((l) => (
+        <option key={l.role} value={l.role} title={l.hint}>
+          {l.name}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 /** Zomello Server: who's on a board, inviting people, and leaving. */
 export function ShareDialog({ board, onClose }: { board: Board; onClose: () => void }) {
   const [info, setInfo] = useState<Sharing | null>(null);
   const [people, setPeople] = useState<DirectoryUser[]>([]);
   const [username, setUsername] = useState("");
+  const [role, setRole] = useState<MemberRole>("member");
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const owner = info?.ownerId === me?.id;
   const canManage = owner || !!me?.isAdmin;
@@ -55,7 +76,7 @@ export function ShareDialog({ board, onClose }: { board: Board; onClose: () => v
               e.preventDefault();
               const u = username.trim();
               if (!u) return;
-              void run(() => invite(board.id, u), `Invited ${people.find((p) => p.username === u.toLowerCase())?.displayName ?? u}. They'll see it on their Home page.`).then(() => setUsername(""));
+              void run(() => invite(board.id, u, role), `Invited ${people.find((p) => p.username === u.toLowerCase())?.displayName ?? u}. They'll see it on their Home page.`).then(() => setUsername(""));
             }}
           >
             <input
@@ -73,6 +94,7 @@ export function ShareDialog({ board, onClose }: { board: Board; onClose: () => v
                 </option>
               ))}
             </datalist>
+            <LevelPicker value={role} onChange={setRole} label="What they can do" />
             <button className="btn primary" disabled={!username.trim()}>
               <Send size={14} /> Invite
             </button>
@@ -93,9 +115,16 @@ export function ShareDialog({ board, onClose }: { board: Board; onClose: () => v
                 <span className="chip small">
                   <Crown size={12} /> Owner
                 </span>
+              ) : !canManage ? (
+                m.role !== "member" && <span className="chip small">{levelName(m.role)}</span>
               ) : (
                 canManage && (
                   <>
+                    <LevelPicker
+                      value={m.role}
+                      label={`What ${m.displayName} can do`}
+                      onChange={(r) => void run(() => setMemberRole(board.id, m.userId, r), `${m.displayName}: ${levelName(r).toLowerCase()}`)}
+                    />
                     {owner && (
                       <button
                         className="btn sm ghost"
@@ -134,7 +163,7 @@ export function ShareDialog({ board, onClose }: { board: Board; onClose: () => v
                 <li key={p.id}>
                   <Avatar name={p.displayName} size={26} />
                   <span className="grow">
-                    {p.displayName} <span className="muted small">@{p.username} · waiting</span>
+                    {p.displayName} <span className="muted small">@{p.username} · {levelName(p.role).toLowerCase()} · waiting</span>
                   </span>
                   {canManage && (
                     <button className="btn sm ghost" onClick={() => void run(() => cancelInvite(p.id), "Invitation cancelled")}>
@@ -165,8 +194,9 @@ export function ShareDialog({ board, onClose }: { board: Board; onClose: () => v
           </button>
         )}
         <p className="muted small">
-          Everyone on a board can add, change and complete its cards. Only the owner can invite people, remove them, archive
-          or delete the board.
+          <b>Can edit:</b> add, change and complete anything. <b>Check off:</b> comment on any card, and set the status and tick
+          checklist items on cards assigned to them. <b>View only:</b> see everything, change nothing. Only the owner can invite
+          people, change what they can do, remove them, or delete the board.
         </p>
       </div>
     </Modal>

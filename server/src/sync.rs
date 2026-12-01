@@ -2,7 +2,7 @@
 //! and their own settings. Changes arrive as small "ops" (upsert/delete of a board, bucket or card)
 //! and go out live to everyone who can see the board.
 
-use crate::{auth, db, err, now, App, ApiResult, Event};
+use crate::{access, auth, db, err, now, App, ApiResult, Event};
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
@@ -172,11 +172,11 @@ pub async fn sync(State(app): State<App>, headers: HeaderMap, Json(req): Json<Sy
                     tx.execute("INSERT INTO boards (id, owner_id, data, updated) VALUES (?, ?, ?, ?)", params![id, user.id, strip_server_fields(b).to_string(), t]).ok();
                     tx.execute("INSERT OR IGNORE INTO members (board_id, user_id, role, added) VALUES (?, ?, 'owner', ?)", params![id, user.id, t]).ok();
                 }
-                Some(_) if db::is_member(&tx, &id, &user.id).unwrap_or(false) => {
+                Some(_) if db::can_edit(&tx, &id, &user.id) => {
                     tx.execute("UPDATE boards SET data = ?, updated = ? WHERE id = ?", params![strip_server_fields(b).to_string(), t, id]).ok();
                 }
                 Some(_) => {
-                    reject("board", &id, "not shared with you");
+                    reject("board", &id, "not yours to change");
                     continue;
                 }
             }
@@ -187,15 +187,31 @@ pub async fn sync(State(app): State<App>, headers: HeaderMap, Json(req): Json<Sy
         for (kind, table, items) in [("list", "lists", req.upserts.lists), ("card", "cards", req.upserts.cards)] {
             for v in items {
                 let (Some(id), Some(board)) = (id_of(&v), board_of(&v)) else { continue };
-                if !db::is_member(&tx, &board, &user.id).unwrap_or(false) {
-                    reject(kind, &id, "board not shared with you");
-                    continue;
+                let old: Option<(String, String)> =
+                    tx.query_row(&format!("SELECT board_id, data FROM {table} WHERE id = ?"), [&id], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok().flatten();
+                let mut v = v;
+                if !db::can_edit(&tx, &board, &user.id) {
+                    // Check off: comments, and status and checklist ticks on their own cards, nothing else.
+                    let checker = db::role_of(&tx, &board, &user.id).as_deref() == Some("check");
+                    let current = old.as_ref().filter(|(b, _)| b == &board).and_then(|(_, d)| serde_json::from_str::<Value>(d).ok());
+                    let (true, "card", Some(current)) = (checker, kind, current) else {
+                        reject(kind, &id, "you can only see this board");
+                        continue;
+                    };
+                    let merged = access::merge_check(&current, &v, &user.display_name);
+                    if merged != v {
+                        // Part of it isn't theirs to change: their app reloads to show what was kept.
+                        reject(kind, &id, "only some of that change is yours to make");
+                    }
+                    if merged == current {
+                        continue;
+                    }
+                    v = merged;
                 }
-                // Moving between boards needs access to both.
-                let old: Option<String> = tx.query_row(&format!("SELECT board_id FROM {table} WHERE id = ?"), [&id], |r| r.get(0)).optional().ok().flatten();
-                if let Some(old) = &old {
-                    if old != &board && !db::is_member(&tx, old, &user.id).unwrap_or(false) {
-                        reject(kind, &id, "it's on a board not shared with you");
+                // Moving between boards needs edit access to both.
+                if let Some((old, _)) = &old {
+                    if old != &board && !db::can_edit(&tx, old, &user.id) {
+                        reject(kind, &id, "it's on a board you can't change");
                         continue;
                     }
                     touched.insert(old.clone());
@@ -215,8 +231,8 @@ pub async fn sync(State(app): State<App>, headers: HeaderMap, Json(req): Json<Sy
                 let Some(board): Option<String> = tx.query_row(&format!("SELECT board_id FROM {table} WHERE id = ?"), [&id], |r| r.get(0)).optional().ok().flatten() else {
                     continue;
                 };
-                if !db::is_member(&tx, &board, &user.id).unwrap_or(false) {
-                    reject(kind, &id, "board not shared with you");
+                if !db::can_edit(&tx, &board, &user.id) {
+                    reject(kind, &id, "not yours to remove");
                     continue;
                 }
                 tx.execute(&format!("DELETE FROM {table} WHERE id = ?"), [&id]).ok();

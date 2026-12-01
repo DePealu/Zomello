@@ -1,4 +1,4 @@
-import type { AppData, Board, Card, ID, List } from "./types";
+import type { AppData, Board, Card, ID, List, MemberRole } from "./types";
 
 /**
  * Talking to a Zomello Server (several people, accounts, shared boards). The server marks its page
@@ -74,7 +74,7 @@ export interface Member {
   userId: ID;
   displayName: string;
   username: string;
-  role: "owner" | "member";
+  role: MemberRole;
 }
 export interface Invite {
   id: ID;
@@ -84,8 +84,14 @@ export interface Invite {
   created: number;
 }
 export const sharing = (boardId: ID) =>
-  api<{ ownerId: ID; members: Member[]; pending: { id: ID; userId: ID; displayName: string; username: string }[] }>(`/api/boards/${boardId}/sharing`);
-export const invite = (boardId: ID, username: string) => api(`/api/boards/${boardId}/invite`, { method: "POST", json: { username } });
+  api<{ ownerId: ID; members: Member[]; pending: { id: ID; userId: ID; displayName: string; username: string; role?: MemberRole }[] }>(`/api/boards/${boardId}/sharing`);
+export const invite = (boardId: ID, username: string, role: MemberRole = "member") => api(`/api/boards/${boardId}/invite`, { method: "POST", json: { username, role } });
+export const setMemberRole = (boardId: ID, userId: ID, role: MemberRole) => api(`/api/boards/${boardId}/members/${userId}`, { method: "POST", json: { role } });
+/** What you may do on a shared server board: "edit", "check", "view" (or undefined when it isn't a server board). */
+export function myLevel(board: { members?: { userId: ID; role: MemberRole }[] }): "edit" | "check" | "view" | undefined {
+  const role = board.members?.find((m) => m.userId === me?.id)?.role;
+  return role === "check" || role === "view" ? role : role ? "edit" : undefined;
+}
 export const cancelInvite = (id: ID) => api(`/api/invites/${id}`, { method: "DELETE" });
 export const removeMember = (boardId: ID, userId: ID) => api(`/api/boards/${boardId}/members/${userId}`, { method: "DELETE" });
 export const leaveBoard = (boardId: ID) => api(`/api/boards/${boardId}/leave`, { method: "POST" });
@@ -197,7 +203,11 @@ export async function pushChanges(next: AppData): Promise<void> {
   // Other people's changes may have arrived while this was in flight: put ours on top of them.
   base = rebaseSnapshot(base!, changes);
   if (changes.user) base = { ...base, settings: next.settings, ui: next.ui, templates: next.templates, boardTemplates: next.boardTemplates, savedFilters: next.savedFilters };
-  if (res.rejected?.length) window.dispatchEvent(new Event(RELOAD_EVENT));
+  if (res.rejected?.length) {
+    // On a board where you may only view or check off, say why the change went back.
+    const limited = (res.rejected as { reason?: string }[]).some((r) => /only see|only some|can't change|not yours/.test(r.reason ?? ""));
+    window.dispatchEvent(new CustomEvent(RELOAD_EVENT, { detail: { limited } }));
+  }
 }
 
 /**

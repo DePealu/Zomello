@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.2 (in progress)
+
+**Zomello Server: sharing**
+- **What people can do on a shared board:** when you invite someone, pick **Can edit**, **Check off** (comments, plus status and checklist ticks on their own cards) or **View only**. Change it any time in **Share**. The server enforces it, and a change someone isn't allowed to make goes back with a short note saying why.
+- **Share at the top of the board:** the faces of everyone on a shared board, and a **Share** button for its owner, sit next to the board's name.
+
+**Cards**
+- **Activity says who did it:** on boards more than one person works on (on a server, or shared with people at home), each change in a card's Activity names who made it.
+
+Thanks to the TCI Boards fork (kasemeyer/Zomello) for showing what a team wanted here.
+
 ## 0.6.1
 
 **People in your home**

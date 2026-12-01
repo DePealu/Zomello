@@ -91,6 +91,11 @@ fn migrate(db: &Connection) -> rusqlite::Result<()> {
          );",
     )?;
     db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1')", [])?;
+    // 0.6.2: an invitation says what the person may do ("member" edits, "check", "view").
+    let has_role: bool = db.query_row("SELECT COUNT(*) FROM pragma_table_info('invites') WHERE name = 'role'", [], |r| r.get::<_, i64>(0))? > 0;
+    if !has_role {
+        db.execute("ALTER TABLE invites ADD COLUMN role TEXT NOT NULL DEFAULT 'member'", [])?;
+    }
     Ok(())
 }
 
@@ -145,6 +150,21 @@ pub fn is_member(db: &Connection, board: &str, user: &str) -> rusqlite::Result<b
     db.query_row("SELECT 1 FROM members WHERE board_id = ? AND user_id = ?", params![board, user], |_| Ok(()))
         .optional()
         .map(|o| o.is_some())
+}
+
+/// What someone may do on a board: "owner", "member" (anything), "check" or "view". None = not on it.
+pub fn role_of(db: &Connection, board: &str, user: &str) -> Option<String> {
+    db.query_row("SELECT role FROM members WHERE board_id = ? AND user_id = ?", params![board, user], |r| r.get(0)).optional().ok().flatten()
+}
+
+/// They may change anything on the board (its owner, or a member who isn't limited to checking off or viewing).
+pub fn can_edit(db: &Connection, board: &str, user: &str) -> bool {
+    matches!(role_of(db, board, user).as_deref(), Some("owner" | "member"))
+}
+
+/// The roles a board's owner can give someone.
+pub fn valid_role(role: &str) -> bool {
+    matches!(role, "member" | "check" | "view")
 }
 
 pub fn board_owner(db: &Connection, board: &str) -> rusqlite::Result<Option<String>> {

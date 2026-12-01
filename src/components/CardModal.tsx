@@ -904,6 +904,7 @@ function Lightbox({
 function ActivitySection({ card }: { card: Card }) {
   const lists = useStore((s) => s.data.lists);
   const boards = useStore((s) => s.data.boards);
+  const me = useStore((s) => s.data.settings.me);
   const [all, setAll] = useState(false);
   const items = [...card.activity].reverse();
   const shown = all ? items : items.slice(0, 6);
@@ -943,6 +944,7 @@ function ActivitySection({ card }: { card: Card }) {
               <span className="grow">
                 {describe(a)}
                 {a.rule && <span className="muted"> · bucket rule in {listName(a.rule)}</span>}
+                {a.by && a.by !== me && <span className="muted"> · {a.by}</span>}
               </span>
               <span className="muted small" title={format(a.at, "PPpp")}>
                 {timeAgo(a.at)}

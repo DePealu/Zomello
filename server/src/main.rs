@@ -25,6 +25,7 @@
 //!                                           Linux systemd service), and start now
 //!   zomello-server uninstall                stop starting with the computer (data stays)
 
+mod access;
 mod admin;
 mod auth;
 mod calendar;
@@ -182,7 +183,7 @@ fn router(app: App) -> Router {
         .route("/api/users", get(sync::directory))
         .route("/api/boards/{id}/sharing", get(sharing::sharing))
         .route("/api/boards/{id}/invite", post(sharing::invite))
-        .route("/api/boards/{id}/members/{user}", delete(sharing::remove_member))
+        .route("/api/boards/{id}/members/{user}", delete(sharing::remove_member).post(sharing::set_role))
         .route("/api/boards/{id}/leave", post(sharing::leave))
         .route("/api/boards/{id}/transfer", post(sharing::transfer))
         .route("/api/invites", get(sharing::my_invites))

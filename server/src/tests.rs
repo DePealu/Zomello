@@ -191,6 +191,46 @@ async fn boards_are_private_until_shared() {
 }
 
 #[tokio::test]
+async fn view_only_and_check_off_members() {
+    let t = T::new();
+    let (pat, sam, alex) = t.people().await;
+    t.board(&pat, "b1").await;
+    for (name, role, cookie) in [("sam", "view", &sam), ("alex", "check", &alex)] {
+        let r = t.post("/api/boards/b1/invite", &pat, json!({ "username": name, "role": role })).await;
+        assert!(r.ok(), "invite: {} {}", r.status, r.text);
+        let id = t.get("/api/invites", cookie).await.json()[0]["id"].as_str().unwrap().to_string();
+        assert!(t.post(&format!("/api/invites/{id}/accept"), cookie, json!({})).await.ok());
+    }
+    let card = |title: &str, assignees: Value, progress: &str, comments: Value| {
+        json!({ "client": "t", "upserts": { "cards": [{ "id": "b1-c", "boardId": "b1", "listId": "b1-l", "title": title,
+            "attachments": [], "assignees": assignees, "progress": progress, "comments": comments }] } })
+    };
+    // A viewer sees the board but changes nothing, and can't add buckets.
+    assert!(t.boards_of(&sam).await.contains(&"b1".to_string()));
+    let r = t.post("/api/sync", &sam, card("Sam's title", json!([]), "notStarted", json!([]))).await.json();
+    assert_eq!(r["rejected"].as_array().map(|a| a.len()), Some(1));
+    let r = t.post("/api/sync", &sam, json!({ "client": "t", "upserts": { "lists": [{ "id": "x", "boardId": "b1", "title": "Mine" }] } })).await.json();
+    assert_eq!(r["rejected"].as_array().map(|a| a.len()), Some(1));
+    assert_eq!(t.card_title(&pat, "b1-c").await.as_deref(), Some("Paint fence"));
+
+    // A checker comments anywhere, completes their own cards, and can't rename.
+    t.post("/api/sync", &pat, card("Paint fence", json!(["Alex"]), "notStarted", json!([]))).await;
+    t.post("/api/sync", &alex, card("Alex's title", json!(["Alex"]), "completed", json!([{ "id": "n1", "text": "Done!" }]))).await;
+    let d = t.get("/api/data", &pat).await.json();
+    let c = &d["cards"]["b1-c"];
+    assert_eq!(c["title"], "Paint fence");
+    assert_eq!(c["progress"], "completed");
+    assert_eq!(c["comments"][0]["text"], "Done!");
+
+    // The owner can change it; then the viewer may edit.
+    assert!(!t.post("/api/boards/b1/members/x", &sam, json!({ "role": "member" })).await.ok(), "only the owner changes roles");
+    let sam_id = t.get("/api/users", &pat).await.json().as_array().unwrap().iter().find(|u| u["username"] == "sam").unwrap()["id"].as_str().unwrap().to_string();
+    assert!(t.post(&format!("/api/boards/b1/members/{sam_id}"), &pat, json!({ "role": "member" })).await.ok());
+    t.post("/api/sync", &sam, card("Sam's title", json!(["Alex"]), "completed", json!([]))).await;
+    assert_eq!(t.card_title(&pat, "b1-c").await.as_deref(), Some("Sam's title"));
+}
+
+#[tokio::test]
 async fn admin_pages_and_turning_people_off() {
     let t = T::new();
     let (pat, sam, _) = t.people().await;

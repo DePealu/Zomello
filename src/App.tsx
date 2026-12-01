@@ -127,10 +127,15 @@ export default function App() {
       reload,
       invites: () => void useInvites.getState().refresh(),
     });
-    window.addEventListener(RELOAD_EVENT, reload);
+    const rejected = (e: Event) => {
+      reload();
+      if ((e as CustomEvent<{ limited?: boolean }>).detail?.limited)
+        useStore.getState().toast("Not everything you changed was kept: on this board you can only view or check off. The owner can change that in Share.");
+    };
+    window.addEventListener(RELOAD_EVENT, rejected);
     return () => {
       off();
-      window.removeEventListener(RELOAD_EVENT, reload);
+      window.removeEventListener(RELOAD_EVENT, rejected);
     };
   }, [loaded]);
 

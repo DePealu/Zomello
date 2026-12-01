@@ -591,7 +591,7 @@ function nextOccurrence(c: Card): Card | null {
     comments: [],
     links: [],
     time: [],
-    activity: [{ at: Date.now(), kind: "created" }],
+    activity: [made("created")],
     order: c.order - 0.5,
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -604,6 +604,21 @@ function nextOccurrence(c: Card): Card | null {
  * stops recurring so re-toggling it can't spawn duplicates).
  */
 const MAX_ACTIVITY = 200;
+
+/** Who's making changes on this device: your name (Settings > People), your account on a server, or the person a phone belongs to. */
+function actor(): string | undefined {
+  try {
+    return useStore.getState().data.settings.me?.trim() || undefined;
+  } catch {
+    return undefined; // the store is still being created
+  }
+}
+/** An activity entry with who made it. */
+function stamp(a: Activity): Activity {
+  const by = actor();
+  return by && !a.by ? { ...a, by } : a;
+}
+const made = (kind: ActivityKind): Activity => stamp({ at: Date.now(), kind });
 const DAY_MS = 86_400_000;
 
 /** Activity entries describing what changed between two versions of a card. */
@@ -657,7 +672,7 @@ function patchCard(cards: Record<ID, Card>, id: ID, patch: Partial<Card>): Recor
   ruleTag = null;
   if (!prev) return cards;
   let next: Card = { ...prev, ...progressPatch(prev, patch), updatedAt: Date.now() };
-  const changes = diffActivity(prev, next).map((a) => (tag?.[a.kind] ? { ...a, rule: tag[a.kind] } : a));
+  const changes = diffActivity(prev, next).map((a) => stamp(tag?.[a.kind] ? { ...a, rule: tag[a.kind] } : a));
   if (changes.length) next.activity = [...next.activity, ...changes].slice(-MAX_ACTIVITY);
   const out = { ...cards };
   // Linked checklist items keep a copy of the task's title — keep it current when the task is renamed.
@@ -1119,7 +1134,7 @@ export const useStore = create<State>((set, get) => {
       const fromT = template ? templateCard(template, list.boardId) : {};
       d = get().data;
       const card = newCard(list.boardId, listId, title.trim() || template?.title || title, Math.max(-1, ...siblings.map((c) => c.order)) + 1, {
-        activity: [{ at: Date.now(), kind: "created" }],
+        activity: [made("created")],
         // A board with its own priorities starts cards at its usual one.
         ...(d.boards[list.boardId]?.priorities?.length ? { priority: defaultPriority(d.boards[list.boardId]) } : {}),
         ...fromT,
@@ -1166,7 +1181,7 @@ export const useStore = create<State>((set, get) => {
         links: [],
         time: [],
         reminder: null,
-        activity: [{ at: Date.now(), kind: "created" }],
+        activity: [made("created")],
       };
       mut((d) => ({ ...d, cards: { ...d.cards, [card.id]: card } }));
       return card.id;
@@ -1315,7 +1330,7 @@ export const useStore = create<State>((set, get) => {
             comments: (c.comments ?? []).map((n) => ({ id: uid(), text: n.text, createdAt: n.at })),
             attachments: (c.links ?? []).map((a) => ({ id: uid(), name: a.name, url: a.url, addedAt: Date.now() })),
             cover: c.cover ?? null,
-            activity: [{ at: Date.now(), kind: "created" }],
+            activity: [made("created")],
           });
           if (card.progress === "completed") card.completedAt = c.completedAt ?? Date.now();
           cards.push(card);
@@ -1471,7 +1486,7 @@ export const useStore = create<State>((set, get) => {
           ...c,
           time: [...c.time, { id: uid(), start: now, end: null }],
           progress: starts ? "inProgress" : c.progress,
-          activity: starts ? [...c.activity, { at: now, kind: "progress", from: c.progress, to: "inProgress" }] : c.activity,
+          activity: starts ? [...c.activity, stamp({ at: now, kind: "progress", from: c.progress, to: "inProgress" })] : c.activity,
         };
         return { ...d, cards };
       });
